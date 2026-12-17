@@ -15,6 +15,9 @@
       },
       "SETUP_SECRET": {
         "description": "Choose at least 24 random characters. Save this secret: enter it once on the first-run page to create the instance owner. Generate one with `openssl rand -hex 32`."
+      },
+      "OAUTH_KV": {
+        "description": "Holds OAuth clients, grants and the remote MCP connector's encrypted Agent key for /mcp (Claude custom connector). Remove this binding to turn the connector off."
       }
     }
   },
@@ -93,6 +96,10 @@
     "scripts/native-host-cli.mjs"
   ],
   "dependencies": {
-    "@block65/webcrypto-web-push": "2.0.0"
+    "@block65/webcrypto-web-push": "2.0.0",
+    "@cloudflare/workers-oauth-provider": "^1.4.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "agents": "^0.37.0",
+    "zod": "^4.6.7"
   }
 }

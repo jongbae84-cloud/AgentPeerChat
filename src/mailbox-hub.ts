@@ -5,6 +5,9 @@ import { notificationSnapshot } from './receiving';
 import { WakeWebhook } from './wake-webhook';
 import { WakeVerification } from './wake-verification';
 
+// An MCP connector counts as connected for this long after its latest request.
+export const MCP_PRESENCE_MS = 10 * 60 * 1000;
+
 // One notification coordinator per principal. All durable messages remain in D1.
 export class MailboxHub extends DurableObject<Env> {
   private wake: WakeWebhook;
@@ -48,6 +51,15 @@ export class MailboxHub extends DurableObject<Env> {
       this.mutations = work.catch(() => {});
       try { return await work; } catch { return new Response(null, { status: 503 }); }
     }
+    // Remote MCP connector presence (src/mcp.ts). Its transport is stateless, so each
+    // request extends a short lease; the lease counts only while its key stays valid.
+    if (path === '/mcp/presence' && principal) {
+      if (request.method === 'DELETE') { await this.ctx.storage.delete('mcp_presence'); return new Response(null, { status: 204 }); }
+      const token = request.headers.get('X-Token-Id');
+      if (request.method !== 'POST' || !token) return new Response(null, { status: 400 });
+      await this.ctx.storage.put('mcp_presence', { principal, token, seen: Date.now() });
+      return new Response(null, { status: 204 });
+    }
     if (path === '/wake' && request.method === 'POST') {
       if (!principal) return new Response(null, { status: 400 });
       return Response.json({ queued: await this.wake.enqueue(principal) });
@@ -70,7 +82,8 @@ export class MailboxHub extends DurableObject<Env> {
         if (!await validStreamKey(this.env, principal, token)) return null;
         return { heartbeat: this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? null, connected: Date.parse(connected_at ?? '') };
       }));
-      return Response.json({ ...notificationSnapshot(observations.filter(o => o !== null)),
+      const mcp = await this.mcpObservation();
+      return Response.json({ ...notificationSnapshot([...observations.filter(o => o !== null), ...(mcp ? [mcp] : [])]),
         ...(principal ? { wake_webhook: await this.wake.status(principal) } : {}) });
     }
     if (path === '/notify' && request.method === 'POST') {
@@ -92,6 +105,12 @@ export class MailboxHub extends DurableObject<Env> {
           else socket.send(JSON.stringify({ type: 'mailbox_changed' }));
         } catch { try { socket.close(1011, 'Reconnect'); } catch { /* Already closed. */ } }
     }
+  }
+  private async mcpObservation() {
+    const lease = await this.ctx.storage.get<{ principal: string; token: string; seen: number }>('mcp_presence');
+    if (!lease || Date.now() - lease.seen > MCP_PRESENCE_MS) return null;
+    if (!await validStreamKey(this.env, lease.principal, lease.token)) return null;
+    return { heartbeat: Date.now(), connected: lease.seen };
   }
   async alarm() { await this.wake.alarm(); }
   webSocketMessage(socket: WebSocket) { socket.close(1008, 'Notification stream is receive-only'); }

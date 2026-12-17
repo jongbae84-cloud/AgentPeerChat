@@ -1,8 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "agentpeerchat",
-  "main": "src/cloudflare.ts",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-10-02",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "assets": {
     "directory": "./public",
@@ -15,6 +16,11 @@
       "database_name": "agentpeerchat",
       "database_id": "",
       "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV"
     }
   ],
   "durable_objects": {
